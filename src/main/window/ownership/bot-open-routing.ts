@@ -81,18 +81,29 @@ async function resolveOwnerWindow(
   return { window: reopened.window, created: true }
 }
 
+async function routePoppedOutChatTab(
+  homeIdentity: ReturnType<typeof workspaceIdentityOf>,
+  homeOwnerKey: string,
+  sessionId: string
+): Promise<boolean> {
+  const tabId = structuredAgentSessionTabId(sessionId)
+  // A chat popped out into its own tab window lives there rather than in the home's window (§8).
+  if (ownerOfTab(homeIdentity, tabId) === homeOwnerKey) {
+    return false
+  }
+  return await selectWorkspace(homeIdentity, { focus: true, tabId })
+}
+
 /** Route a cross-window bot surface open request to the window owning the bot's home (or tab). */
 export async function routeBotOpenInMain(request: BotOpenRequest): Promise<boolean> {
   const homeIdentity = workspaceIdentityOf(request.hostId, request.homeWorkspaceKey)
   const homeOwnerKey = ownerOf(homeIdentity)
 
-  if (request.target.kind === 'chat') {
-    const tabId = structuredAgentSessionTabId(request.target.sessionId)
-    const tabOwnerKey = ownerOfTab(homeIdentity, tabId)
-    // A chat popped out into its own tab window lives there rather than in the home's window (§8).
-    if (tabOwnerKey !== homeOwnerKey) {
-      return await selectWorkspace(homeIdentity, { focus: true, tabId })
-    }
+  if (
+    request.target.kind === 'chat' &&
+    (await routePoppedOutChatTab(homeIdentity, homeOwnerKey, request.target.sessionId))
+  ) {
+    return true
   }
 
   const resolved = await resolveOwnerWindow(homeOwnerKey)
